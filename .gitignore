@@ -1,0 +1,12 @@
+# Build artifacts
+/target/
+
+# Rustfmt
+**/*.rs.bk
+
+# MSVC Windows debugging symbols
+*.pdb
+
+# Environment & OS Files
+.env
+.DS_Store
