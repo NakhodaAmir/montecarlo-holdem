@@ -72,8 +72,8 @@ cargo test -p poker-core <test_name>
 ### Workspace & Tooling
 - [x] Initialize virtual Cargo workspace (`crates/poker-core`, `crates/mc-engine`, `crates/cli`)
 - [x] Configure Git repository, SSH remote, and `.gitignore`
-- [ ] Add `default-members = ["crates/cli"]` to root `Cargo.toml`
-- [ ] Link `poker-core` in `crates/mc-engine/Cargo.toml`, and link `poker-core` & `mc-engine` in `crates/cli/Cargo.toml`
+- [x] Add `default-members = ["crates/cli"]` to root `Cargo.toml`
+- [x] Link `poker-core` in `crates/mc-engine/Cargo.toml`, and link `poker-core` & `mc-engine` in `crates/cli/Cargo.toml`
 
 ---
 
@@ -121,7 +121,7 @@ impl Card {
 ```
 
 **Tasks:**
-- [ ] Implement `Card(u32)` with `new`, field extractors, and `index()`
+- [x] Implement `Card(u32)` with `new`, field extractors, and `index()`
 - [ ] Implement `FromStr` (e.g., `"As"`, `"Kd"`, `"Th"`) and `Display`
 - [ ] Write unit tests verifying bit layouts, uniqueness across all 52 cards, and parse/display round-trips
 
