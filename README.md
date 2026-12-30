@@ -297,7 +297,7 @@ pub fn run_simulation(config: &SimConfig) -> SimResult;
 All financial calculations run once after the simulation finishes, using Big Blinds (BB) as the unit of account:
 
 - **Raw Equity ($E$):**
-  $$E = \frac{\text{wins} + \text{tie\_shares}}{\text{iterations}}$$
+  $$E = \frac{\text{wins} + \text{tie shares}}{\text{iterations}}$$
 - **Pot Odds ($P_{\text{odds}}$):** Minimum equity required to break even on a call of size $C$ into a current pot of size $P$:
   $$P_{\text{odds}} = \frac{C}{P + C}$$
 - **Expected Value ($\text{EV}$ in BB):**
