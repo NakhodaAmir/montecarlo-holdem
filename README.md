@@ -17,21 +17,21 @@ montecarlo-holdem/
     ├── poker-core/           # Shared foundation: bitmasks, deck, hand evaluation
     │   ├── Cargo.toml
     │   └── src/
-    │       ├── lib.rs
+    │       ├── lib.rs        # Module declarations & public re-exports
     │       ├── card.rs       # 32-bit packed card representation & parsing
     │       ├── deck.rs       # Stack-allocated deck & partial Fisher-Yates shuffle
     │       └── eval.rs       # Cactus Kev 7-card bitwise hand evaluator & lookup tables
     ├── mc-engine/            # Simulation engine: ranges, bunching, Monte Carlo loop, EV math
     │   ├── Cargo.toml
     │   └── src/
-    │       ├── lib.rs
+    │       ├── lib.rs        # Module declarations & public re-exports
     │       ├── range.rs      # Player ranges, positions, and dead-card / bunching logic
     │       ├── sim.rs        # Pure Monte Carlo simulation hot loop
     │       └── ev.rs         # Post-processing: pot odds, EV (BB), profitability
     └── cli/                  # Binary entry point: CLI parsing, reporting, visualization
         ├── Cargo.toml
         └── src/
-            └── main.rs
+            └── main.rs       # Only file with fn main()
 ```
 
 ---
@@ -77,10 +77,10 @@ cargo test -p poker-core <test_name>
 
 ---
 
-### Card & Deck Representation (`poker-core`)
+### Card Representation (`crates/poker-core/src/card.rs`)
 
 **Design Specification:**
-To avoid heap allocations and enable branch-minimal bitwise evaluation, represent every card as a `#[derive(Copy, Clone)]` 32-bit unsigned integer (`struct Card(u32)`) using the **Cactus Kev bit layout**:
+Represent every card as a `#[derive(Copy, Clone, Eq, PartialEq, Debug)]` 32-bit unsigned integer (`Card(u32)`) using the **Cactus Kev bit layout**:
 
 ```text
 +--------+--------+--------+--------+
@@ -92,90 +92,273 @@ To avoid heap allocations and enable branch-minimal bitwise evaluation, represen
   Bits  0..5  (p)    = Prime number for rank: [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41]
 ```
 
-**Deck & Shuffling Strategy:**
-Store the deck as a fixed-size, stack-allocated array `[Card; 52]` with an active length `len: usize`. Remove known/dead cards in $O(1)$ via swap-remove (or track live cards with a `u64` 52-bit mask). During each runout, use a **partial Fisher-Yates shuffle**: if a runout only needs $k$ cards (e.g., 5 board cards + opponent hole cards), only perform $k$ swaps rather than shuffling all 52 cards.
+**Expected Interface & Behavior:**
+```rust
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub struct Card(u32);
+
+impl Card {
+    pub const fn new(rank: u8, suit: u8) -> Self;
+    pub const fn raw(self) -> u32;
+    pub const fn rank(self) -> u8;      // 0..=12
+    pub const fn suit(self) -> u8;      // 0..=3
+    pub const fn prime(self) -> u32;    // 2..=41
+    pub const fn rank_bit(self) -> u32; // 1 << rank
+    pub const fn index(self) -> u8;     // 0..=51 (for 1u64 << card.index())
+}
+
+// Examples / Expectations:
+// let ace_spades = Card::new(12, 3);     // Rank 12 = Ace, Suit 3 = Spades (0x1000)
+// assert_eq!(ace_spades.rank(), 12);
+// assert_eq!(ace_spades.prime(), 41);
+// assert_eq!(ace_spades.rank_bit(), 1 << 12);
+// assert_eq!(format!("{ace_spades}"), "As");
+//
+// assert_eq!("As".parse::<Card>().unwrap(), ace_spades);
+// assert_eq!("Th".parse::<Card>().unwrap().rank(), 8); // Ten of Hearts
+// assert!("1s".parse::<Card>().is_err());              // Invalid rank
+// assert!("Ax".parse::<Card>().is_err());              // Invalid suit
+```
 
 **Tasks:**
-- [ ] Implement 32-bit packed `Card(u32)` newtype with constructors and bit-extraction helpers (`rank()`, `suit()`, `prime()`, `rank_bit()`)
-- [ ] Implement string parsing (`FromStr` for `"As"`, `"Kd"`, `"Th"`) and `Display` formatting
-- [ ] Implement stack-allocated `Deck` with $O(1)$ dead-card removal and fast reset between iterations
-- [ ] Implement partial Fisher-Yates dealing using a fast non-cryptographic PRNG (`Xoshiro256++` / `SmallRng`)
-- [ ] Write unit tests verifying bit layouts, uniqueness across all 52 cards, dead-card exclusion, and shuffle uniformity
+- [ ] Implement `Card(u32)` with `new`, field extractors, and `index()`
+- [ ] Implement `FromStr` (e.g., `"As"`, `"Kd"`, `"Th"`) and `Display`
+- [ ] Write unit tests verifying bit layouts, uniqueness across all 52 cards, and parse/display round-trips
 
 ---
 
-### 7-Card Hand Evaluator (`poker-core`)
+### Deck & Shuffling (`crates/poker-core/src/deck.rs`)
+
+**Design Specification:**
+Store the deck as a fixed-size, stack-allocated array `[Card; 52]` with an active length `len: usize`. Remove known/dead cards in $O(1)$ via swap-remove. During each runout, use a **partial Fisher-Yates shuffle**: if a runout only needs $k$ cards, only perform $k$ swaps rather than shuffling all 52 cards.
+
+**Expected Interface & Behavior:**
+```rust
+pub struct Deck {
+    cards: [Card; 52],
+    len: usize,
+}
+
+impl Deck {
+    pub fn new() -> Self;
+    pub fn remove(&mut self, card: Card);
+    pub fn remove_mask(&mut self, dead_mask: u64);
+    pub fn draw_n<R: Rng>(&mut self, n: usize, rng: &mut R) -> &[Card];
+    pub fn reset_len(&mut self, len: usize);
+}
+
+// Examples / Expectations:
+// let mut deck = Deck::new();
+// assert_eq!(deck.len(), 52);
+//
+// deck.remove("As".parse().unwrap());
+// deck.remove("Kd".parse().unwrap());
+// assert_eq!(deck.len(), 50);
+//
+// let runout = deck.draw_n(5, &mut rng); // Deals 5 distinct cards; neither As nor Kd can appear
+// assert_eq!(runout.len(), 5);
+// deck.reset_len(50);                    // Restores deck to 50 live cards for the next iteration
+```
+
+**Tasks:**
+- [ ] Implement stack-allocated `Deck` with $O(1)$ dead-card removal and fast reset
+- [ ] Implement partial Fisher-Yates dealing using a fast PRNG (`Xoshiro256++` / `SmallRng`)
+- [ ] Write unit tests verifying dead-card exclusion, no duplicate deals, and shuffle integrity
+
+---
+
+### 7-Card Hand Evaluator (`crates/poker-core/src/eval.rs`)
 
 **Design Specification:**
 A 5-card poker hand has **7,462 distinct equivalence classes**, ranked from `1` (Royal Flush, strongest) down to `7462` (7-5-4-3-2 offsuit, weakest). Lower integer scores represent stronger hands.
 
 The Cactus Kev 5-card evaluation pipeline avoids sorting by exploiting the packed bitmask:
-1. **Flush Check:** Compute `c1 & c2 & c3 & c4 & c5 & 0xF000`. If non-zero, all 5 cards share a suit. Compute `q = (c1 | c2 | c3 | c4 | c5) >> 16` and return `FLUSHES[q]`.
-2. **Unique-Rank Check (Straights & High Cards):** If not a flush, look up `UNIQUE5[q]`. If non-zero, all 5 ranks are distinct—return that score immediately.
-3. **Paired Hands (Pairs, Two Pair, Trips, Full House, Quads):** Multiply the prime byte of all 5 cards: `prod = (c1 & 0xFF) * (c2 & 0xFF) * (c3 & 0xFF) * (c4 & 0xFF) * (c5 & 0xFF)`. Because prime factorizations are unique, `prod` uniquely identifies the hand regardless of card order. Map `prod` to its rank via a perfect hash table (or binary search on a sorted static table).
+1. **Flush Check:** Compute `c1 & c2 & c3 & c4 & c5 & 0xF000`. If non-zero, compute `q = (c1 | c2 | c3 | c4 | c5) >> 16` and return `FLUSHES[q]`.
+2. **Unique-Rank Check (Straights & High Cards):** Look up `UNIQUE5[q]`. If non-zero, return that score immediately.
+3. **Paired Hands (Pairs, Two Pair, Trips, Full House, Quads):** Multiply the prime bytes of all 5 cards and map the unique product to its rank via a perfect hash or static lookup table.
 
-For **7-card evaluation**, evaluate all $\binom{7}{5} = 21$ 5-card combinations and return the minimum score (or optimize with a 7-card lookup table once the 5-card evaluator is verified).
+For **7-card evaluation**, evaluate all $\binom{7}{5} = 21$ 5-card combinations and return the minimum score.
+
+**Expected Interface & Behavior:**
+```rust
+pub fn eval_5(cards: [Card; 5]) -> u16;
+pub fn eval_7(cards: [Card; 7]) -> u16;
+
+// Examples / Expectations (lower score = stronger hand):
+// assert_eq!(eval_5(cards!("As Ks Qs Js Ts")), 1);     // Royal Flush (best possible)
+// assert_eq!(eval_5(cards!("7c 5d 4h 3s 2c")), 7462);  // 7-high (worst possible)
+//
+// Wheel straight (A-2-3-4-5) beats Three of a Kind:
+// assert!(eval_5(cards!("Ac 2d 3h 4s 5c")) < eval_5(cards!("Kh Kd Kc 9s 2d")));
+//
+// Exact tie (suits don't break ties):
+// assert_eq!(eval_5(cards!("As Kh Qd Jc 9s")), eval_5(cards!("Ac Kd Qh Js 9c")));
+//
+// 7-card picks the best 5-card subset (ignores weaker 2 cards):
+// assert_eq!(eval_7(cards!("As Ks Qs Js Ts 2c 3d")), 1);
+```
 
 **Tasks:**
 - [ ] Build or generate static Cactus Kev lookup tables (`FLUSHES`, `UNIQUE5`, and prime-product hash/lookup tables)
-- [ ] Implement 5-card evaluator (`eval_5(cards: [Card; 5]) -> u16`)
-- [ ] Implement 7-card evaluator (`eval_7(cards: [Card; 7]) -> u16`)
+- [ ] Implement `eval_5` and `eval_7`
 - [ ] Write unit tests covering all 9 hand categories (High Card through Royal Flush), kicker tie-breakers, exact split pots, and wheel straights (`A-2-3-4-5`)
 
 ---
 
-### Game State, Ranges & Bunching (`mc-engine`)
+### Game State, Ranges & Bunching (`crates/mc-engine/src/range.rs`)
 
 **Design Specification:**
-- **Range Pre-Computation:** Parse human-readable hand ranges (e.g., `AA`, `AKs`, `QQ+`, `T9s-76s`) into concrete 2-card combos *before* the simulation loop starts, filtering out any combos that conflict with known hero or board cards (blockers).
-- **Bunching Effect Modeling:** When players fold preflop, their mucked hands are not uniformly random—they are skewed toward weaker, lower-ranked cards. Treating folded hands as dead cards (sampling them from folding ranges and masking them out of the deck) preserves the true conditional probability of higher cards appearing on the board or in remaining opponents' hands.
+- **Range Pre-Computation:** Parse human-readable hand ranges (e.g., `"AA, AKs, QQ+, T9s-76s"`) into concrete 2-card combos *before* the simulation loop starts, filtering out combos that conflict with known hero or board cards (blockers).
+- **Bunching Effect Modeling:** Folded hands are skewed toward weaker, lower-ranked cards. Sampling folded seats from folding ranges and masking them out as dead cards preserves accurate conditional probabilities for remaining live hands and runouts.
+
+**Expected Interface & Behavior:**
+```rust
+#[derive(Copy, Clone, Debug)]
+pub struct HandCombo(pub Card, pub Card);
+
+pub struct Range {
+    combos: Vec<HandCombo>,
+}
+
+impl Range {
+    pub fn filter_blockers(&self, dead_mask: u64) -> Self;
+    pub fn sample<R: Rng>(&self, dead_mask: u64, rng: &mut R) -> Option<HandCombo>;
+    pub fn len(&self) -> usize;
+}
+
+// Examples / Expectations:
+// assert_eq!("AA".parse::<Range>().unwrap().len(), 6);         // 6 pocket-pair combos
+// assert_eq!("AKs".parse::<Range>().unwrap().len(), 4);        // 4 suited combos
+// assert_eq!("AKo".parse::<Range>().unwrap().len(), 12);       // 12 offsuit combos
+// assert_eq!("QQ+".parse::<Range>().unwrap().len(), 18);       // QQ (6) + KK (6) + AA (6)
+//
+// Blocker filtering: if hero holds As, only 3 combos of AA remain (AhAd, AhAc, AdAc)
+// let dead = 1u64 << "As".parse::<Card>().unwrap().index();
+// assert_eq!("AA".parse::<Range>().unwrap().filter_blockers(dead).len(), 3);
+```
 
 **Tasks:**
 - [ ] Define table configuration structs (table size, player positions, active vs. folded seats, known board cards)
-- [ ] Implement range parser and combo generator with blocker filtering
+- [ ] Implement `Range` parser (`FromStr`) and combo generator with blocker filtering
 - [ ] Implement folded-seat dead-card sampling/masking to model the bunching effect
-- [ ] Write unit tests verifying combo counts (e.g., 6 combos per pocket pair, 4 suited, 12 offsuit) and blocker exclusion
+- [ ] Write unit tests verifying combo counts (6 per pocket pair, 4 suited, 12 offsuit) and blocker exclusion
 
 ---
 
-### Monte Carlo Engine (`mc-engine`)
+### Monte Carlo Engine (`crates/mc-engine/src/sim.rs`)
 
 **Design Specification:**
-- **Zero-Copy & Stack-Allocated Invariant:** The inner hot loop must perform **zero heap allocations** (no `Vec::new`, `String`, or `Box` per iteration). Reuse stack-allocated buffers and pre-filtered range slices.
-- **Strict Separation of Concerns:** Keep the hot loop mathematically pure—only deal, evaluate 7-card hands, and accumulate raw outcomes (`wins`, `tie_shares`, `iterations`). Do not put pot sizes, blinds, or EV math inside the simulation loop.
-- **Split-Pot Accounting:** If $m$ active players tie for the minimum (best) score including hero, hero receives $1/m$ of a win (`tie_share += 1.0 / m as f64`).
+- **Zero-Copy & Stack-Allocated Invariant:** The inner hot loop must perform **zero heap allocations** (no `Vec::new`, `String`, or `Box` per iteration).
+- **Strict Separation of Concerns:** Keep the hot loop mathematically pure—only deal, evaluate 7-card hands, and accumulate raw outcomes (`wins`, `tie_shares`, `iterations`). No pot sizes or EV math inside the loop.
+- **Split-Pot Accounting:** If $m$ active players tie for the minimum (best) score including hero, hero receives $1/m$ of a win (`tie_shares += 1.0 / m as f64`).
+
+**Expected Interface & Behavior:**
+```rust
+pub struct SimConfig {
+    pub hero: [Card; 2],
+    pub board: Vec<Card>,             // 0 (preflop), 3 (flop), 4 (turn), or 5 (river)
+    pub villain_ranges: Vec<Range>,   // Active opponents
+    pub folded_ranges: Vec<Range>,    // Folded seats for bunching effect
+    pub iterations: u64,
+    pub seed: u64,
+}
+
+#[derive(Copy, Clone, Debug)]
+pub struct SimResult {
+    pub wins: u64,
+    pub tie_shares: f64,
+    pub iterations: u64,
+}
+
+pub fn run_simulation(config: &SimConfig) -> SimResult;
+
+// Examples / Expectations:
+// Preflop AA vs KK (100,000+ iterations):
+//   raw equity = (res.wins as f64 + res.tie_shares) / res.iterations as f64
+//   expected: ~0.819 (± 0.005)
+//
+// Preflop AKs vs QQ (100,000+ iterations):
+//   expected: ~0.460 (± 0.005)
+//
+// Same seed => exact same SimResult (deterministic reproducibility).
+```
 
 **Tasks:**
-- [ ] Implement the pure simulation hot loop returning a `SimResult { wins, tie_shares, iterations }` struct
-- [ ] Support preflop (0 board cards), flop (3), turn (4), and river (5) starting states
-- [ ] Support multi-way pots (heads-up up to 9-max full ring)
-- [ ] Validate accuracy against known exact equities (e.g., `AA` vs `KK` preflop ≈ `81.9% / 18.1%`, `AKs` vs `QQ` ≈ `46.0% / 54.0%`)
-- [ ] *(Optional)* Parallelize simulation batches across CPU cores with `rayon` using independent thread-local RNG seeds and map-reduce tallies
+- [ ] Implement `SimConfig`, `SimResult`, and `run_simulation`
+- [ ] Support preflop, flop, turn, and river starting states across heads-up and multi-way pots
+- [ ] Validate accuracy against known exact equities (`AA` vs `KK`, `AKs` vs `QQ`)
+- [ ] *(Optional)* Parallelize simulation batches across CPU cores with `rayon` using independent thread-local RNG seeds
 
 ---
 
-### Post-Processing & EV Layer (`mc-engine`)
+### Post-Processing & EV Layer (`crates/mc-engine/src/ev.rs`)
 
 **Design Specification:**
 All financial calculations run once after the simulation finishes, using Big Blinds (BB) as the unit of account:
 
 - **Raw Equity ($E$):**
-  $$E = \frac{\text{wins} + \text{tie shares}}{\text{iterations}}$$
-- **Pot Odds ($P_{\text{odds}}$):** The minimum equity required to break even on a call of size $C$ into a current pot of size $P$:
+  $$E = \frac{\text{wins} + \text{tie\_shares}}{\text{iterations}}$$
+- **Pot Odds ($P_{\text{odds}}$):** Minimum equity required to break even on a call of size $C$ into a current pot of size $P$:
   $$P_{\text{odds}} = \frac{C}{P + C}$$
 - **Expected Value ($\text{EV}$ in BB):**
   $$\text{EV} = E \cdot (P + C) - C$$
 - **Profitability:** Calling is $+\text{EV}$ if and only if $\text{EV} > 0$ (equivalently, $E > P_{\text{odds}}$).
 
+**Expected Interface & Behavior:**
+```rust
+#[derive(Copy, Clone, Debug)]
+pub struct PotState {
+    pub pot_bb: f64,
+    pub call_cost_bb: f64,
+    pub effective_stack_bb: f64,
+}
+
+#[derive(Copy, Clone, Debug)]
+pub struct EvReport {
+    pub equity: f64,
+    pub pot_odds: f64,
+    pub ev_bb: f64,
+    pub is_profitable: bool,
+}
+
+pub fn compute_ev(sim: &SimResult, pot: &PotState) -> EvReport;
+
+// Examples / Expectations:
+// Pot = 15.0 BB, Call = 5.0 BB => Total Pot = 20.0 BB, Pot Odds = 5/20 = 0.25 (25%)
+// If Equity = 0.40 (40%):
+//   ev_bb = 0.40 * 20.0 - 5.0 = +3.0 BB
+//   is_profitable = true
+//
+// If Equity = 0.20 (20%):
+//   ev_bb = 0.20 * 20.0 - 5.0 = -1.0 BB
+//   is_profitable = false
+```
+
 **Tasks:**
-- [ ] Define financial input (`PotState { pot_bb, call_cost_bb, effective_stack_bb }`) and output (`EvReport`) structs
-- [ ] Implement raw equity, pot odds, and EV (BB) calculations
-- [ ] Implement calling profitability / break-even equity assessment
+- [ ] Implement `PotState`, `EvReport`, and `compute_ev`
 - [ ] Write unit tests verifying EV math edge cases (0% / 100% equity, exact break-even calls, multi-way split pots)
 
 ---
 
-### CLI & Data Visualization (`cli`)
+### CLI & Data Visualization (`crates/cli/src/main.rs`)
+
+**Expected Usage & Output:**
+```bash
+cargo run --release -- \
+  --hero AsKd \
+  --villains "QQ+,AKs" \
+  --board "Th9s2c" \
+  --pot 15.0 \
+  --call 5.0 \
+  --iters 1000000
+```
+
+Expected terminal output includes:
+- Simulation throughput (e.g., `1,000,000 iterations in 142 ms`)
+- Hero raw equity %, win %, tie %
+- Pot odds %, EV in BB, and `+EV Call` / `-EV Fold` verdict
+
+**Tasks:**
 - [ ] Build CLI argument parser (e.g., `clap`) for hero hand, opponent ranges, positions, board cards, pot/call sizes in BB, and iteration count
 - [ ] Format clean terminal summary tables displaying equity, pot odds, EV (BB), and simulation throughput (runouts/sec)
 - [ ] Implement graphical data visualization for equity distributions and EV curves
@@ -190,4 +373,4 @@ All financial calculations run once after the simulation finishes, using Big Bli
 
 ## Future Implementations
 
-- [ ] **MCCFR (Monte Carlo Counterfactual Regret Minimization)** (`crates/cfr-engine`)
+- [ ] **Project #1: MCCFR (Monte Carlo Counterfactual Regret Minimization)** (`crates/cfr-engine`)
