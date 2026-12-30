@@ -2,6 +2,8 @@
 resolver = "3"
 members = ["crates/cli","crates/mc-engine","crates/poker-core"]
 
+default-members = ["crates/cli"]
+
 [workspace.dependencies]
 rayon = "1.10"
 rand = "0.10.5"
