@@ -8,6 +8,15 @@ pub enum Rank {Two,Three,Four,Five,Six,Seven,Eight,Nine,Ten,Jack,Queen,King,Ace}
 #[repr(u8)]
 pub enum Suit {Spade,Heart,Clubs,Diamonds}
 
+/*
++--------+--------+--------+--------+
+|xxxbbbbb|bbbbbbbb|cdhsrrrr|xxpppppp|
++--------+--------+--------+--------+
+Bits 16..28 (b)    = Rank bitmask (1 << rank_index; exactly one bit set)
+Bits 12..15 (cdhs) = Suit bitmask (Clubs=0x8000, Diamonds=0x4000, Hearts=0x2000, Spades=0x1000)
+Bits  8..11 (r)    = Rank index (2=0, 3=1, ..., T=8, J=9, Q=10, K=11, A=12)
+Bits  0..5  (p)    = Prime number for rank: [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41]
+*/
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct Card(u32); //card struct store 32 bits 
 
