@@ -1,12 +1,44 @@
+use std::{fmt::{self, Display}, str::FromStr};
+
 const PRIMES: [u32; 13] = [2,3,5,7,11,13,17,19,23,29,31,37,41];
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 #[repr(u8)]
 pub enum Rank {Two,Three,Four,Five,Six,Seven,Eight,Nine,Ten,Jack,Queen,King,Ace}
 
+impl Rank {
+    pub const ALL: [Self; 13] = [
+        Rank::Two, Rank::Three, Rank::Four, Rank::Five, Rank::Six, Rank::Seven,
+        Rank::Eight, Rank::Nine, Rank::Ten, Rank::Jack, Rank::Queen, Rank::King, Rank::Ace
+    ];
+}
+
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 #[repr(u8)]
 pub enum Suit {Spade,Heart,Clubs,Diamonds}
+
+impl Suit {
+    pub const ALL: [Self; 4] = [
+        Suit::Spade, Suit::Heart, Suit::Clubs, Suit::Diamonds
+    ];
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParseCardError {
+    InvalidLength,
+    InvalidRank(char),
+    InvalidSuit(char)
+}
+
+impl Display for ParseCardError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ParseCardError::InvalidLength => write!(f, "card must be exactly 2 characters"),
+            ParseCardError::InvalidRank(c) => write!(f, "invalid character: '{c}'"),
+            ParseCardError::InvalidSuit(c) => write!(f, "invalid suit: '{c}'"),
+        }
+    }
+}
 
 /*
 +--------+--------+--------+--------+
@@ -81,4 +113,107 @@ impl Card {
         self.suit() as u8 * 13 + self.rank_index()
     }
 
+}
+
+impl Display for Card {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let rank = match self.rank() {
+            Rank::Two => '2', Rank::Three => '3', Rank::Four => '4',
+            Rank::Five => '5', Rank::Six => '6', Rank::Seven => '7',
+            Rank::Eight => '8', Rank::Nine => '9', Rank::Ten => 'T',
+            Rank::Jack => 'J', Rank::Queen => 'Q', Rank::King => 'K',
+            _ => 'A',
+        };
+        let suit = match self.suit() {
+            Suit::Spade => 's', Suit::Heart => 'h',
+            Suit::Clubs => 'c', _ => 'd',
+        };
+        write!(f, "{}{}", rank, suit)
+    }
+}
+
+impl FromStr for Card {
+    type Err = ParseCardError; 
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let mut chars = s.chars();
+        let (Some(rank), Some(suit), None) = (chars.next(), chars.next(), chars.next()) else {
+           return Err(ParseCardError::InvalidLength);  
+        };
+        
+        let rank = match rank {
+            '2' => Rank::Two, '3' => Rank::Three, '4' => Rank::Four,
+            '5' => Rank::Five, '6' => Rank::Six, '7' => Rank::Seven,
+            '8' => Rank::Eight, '9' => Rank::Nine, 'T' => Rank::Ten,
+            'J' => Rank::Jack, 'Q' => Rank::Queen, 'K' => Rank::King,
+            'A' => Rank::Ace, 
+            _ => { 
+                return Err(ParseCardError::InvalidRank(rank));
+            }
+        };
+
+        let suit = match suit {
+            's' => Suit::Spade, 'h' => Suit::Heart,
+            'c' => Suit::Diamonds, 'd' => Suit::Diamonds,
+            _ => {
+                return Err(ParseCardError::InvalidSuit(suit));
+            }
+        };
+        
+        Ok(Card::new(rank, suit))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+use super::*;
+
+    #[test]
+    fn test_card_packing() {
+        let ace_spades = Card::new(Rank::Ace, Suit::Spade);
+
+        assert_eq!(ace_spades.rank(), Rank::Ace);
+        assert_eq!(ace_spades.suit(), Suit::Spade);
+        assert_eq!(ace_spades.rank_index(), 12);
+        // Prime for Ace is 41 (0x29), rank 12 << 8 (0xC00), Spade (0x8000), rank bit 1 << 28 (0x1000_0000)
+        assert_eq!(ace_spades.raw(), 0x1000_8C29);
+    }
+
+    #[test]
+    fn test_card_display() {
+        let ace_spade = Card::new(Rank::Ace, Suit::Spade);
+        assert_eq!("As", ace_spade.to_string())
+    }
+
+    #[test]
+    fn test_card_fromstr() {
+        let ace_spade = Card::new(Rank::Ace, Suit::Spade);
+        assert_eq!("As".parse::<Card>().unwrap(), ace_spade);
+        assert_eq!("Th".parse::<Card>().unwrap().rank(), Rank::Ten);
+        assert_eq!("Th".parse::<Card>().unwrap().suit(), Suit::Heart);
+        if let Err(e) = "1s".parse::<Card>() {
+            assert_eq!(e, ParseCardError::InvalidRank('1'));
+        }
+        if let Err(e) = "Ax".parse::<Card>() { 
+            assert_eq!(e, ParseCardError::InvalidSuit('x'))
+        }
+    }
+
+    #[test]
+    fn test_card_uniqueness() {
+        let mut deck: HashSet<u32> = HashSet::with_capacity(52);
+        
+        for rank in Rank::ALL{
+            for suit in Suit::ALL {
+                let card = Card::new(rank, suit);
+                println!("{}", card);
+                assert_eq!(card, card.to_string().parse::<Card>().unwrap());
+                assert!(!deck.contains(&card.raw()));
+                deck.insert(card.raw());
+            }
+        };
+        assert_eq!(deck.len(), 52);
+    }
 }
