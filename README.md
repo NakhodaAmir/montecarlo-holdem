@@ -122,8 +122,8 @@ impl Card {
 
 **Tasks:**
 - [x] Implement `Card(u32)` with `new`, field extractors, and `index()`
-- [ ] Implement `FromStr` (e.g., `"As"`, `"Kd"`, `"Th"`) and `Display`
-- [ ] Write unit tests verifying bit layouts, uniqueness across all 52 cards, and parse/display round-trips
+- [x] Implement `FromStr` (e.g., `"As"`, `"Kd"`, `"Th"`) and `Display`
+- [x] Write unit tests verifying bit layouts, uniqueness across all 52 cards, and parse/display round-trips
 
 ---
 
@@ -193,9 +193,9 @@ impl Deck {
 ```
 
 **Tasks:**
-- [ ] Implement stack-allocated `Deck` with $O(1)$ dead-card removal and fast reset
-- [ ] Implement partial Fisher-Yates dealing using a fast PRNG (`Xoshiro256++` / `SmallRng`)
-- [ ] Write unit tests verifying dead-card exclusion, no duplicate deals, and shuffle integrity
+- [x] Implement stack-allocated `Deck` with $O(1)$ dead-card removal and fast reset
+- [x] Implement partial Fisher-Yates dealing using a fast PRNG (`Xoshiro256++` / `SmallRng`)
+- [x] Write unit tests verifying dead-card exclusion, no duplicate deals, and shuffle integrity
 
 ---
 
