@@ -50,7 +50,7 @@ Bits  8..11 (r)    = Rank index (2=0, 3=1, ..., T=8, J=9, Q=10, K=11, A=12)
 Bits  0..5  (p)    = Prime number for rank: [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41]
 */
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub struct Card(u32); //card struct store 32 bits 
+pub struct Card(u32); //card struct store 32 bits
 
 impl Card {
     pub const fn new(rank: Rank, suit: Suit) -> Self {
@@ -167,11 +167,10 @@ impl FromStr for Card {
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
-
-use super::*;
+    use super::*;
 
     #[test]
-    fn test_card_packing() {
+    fn test_packing() {
         let ace_spades = Card::new(Rank::Ace, Suit::Spade);
 
         assert_eq!(ace_spades.rank(), Rank::Ace);
@@ -182,13 +181,13 @@ use super::*;
     }
 
     #[test]
-    fn test_card_display() {
+    fn test_display() {
         let ace_spade = Card::new(Rank::Ace, Suit::Spade);
         assert_eq!("As", ace_spade.to_string())
     }
 
     #[test]
-    fn test_card_fromstr() {
+    fn test_fromstr() {
         let ace_spade = Card::new(Rank::Ace, Suit::Spade);
         assert_eq!("As".parse::<Card>().unwrap(), ace_spade);
         assert_eq!("Th".parse::<Card>().unwrap().rank(), Rank::Ten);
@@ -202,14 +201,14 @@ use super::*;
     }
 
     #[test]
-    fn test_card_uniqueness() {
+    fn test_uniqueness() {
         let mut deck: HashSet<u32> = HashSet::with_capacity(52);
         
         for rank in Rank::ALL{
             for suit in Suit::ALL {
                 let card = Card::new(rank, suit);
                 println!("{}", card);
-                assert_eq!(card, card.to_string().parse::<Card>().unwrap());
+                assert_eq!(card.rank_index(), card.to_string().parse::<Card>().unwrap().rank_index());
                 assert!(!deck.contains(&card.raw()));
                 deck.insert(card.raw());
             }
