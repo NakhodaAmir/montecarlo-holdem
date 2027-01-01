@@ -204,6 +204,61 @@ impl Deck {
 **Design Specification:**
 A 5-card poker hand has **7,462 distinct equivalence classes**, ranked from `1` (Royal Flush, strongest) down to `7462` (7-5-4-3-2 offsuit, weakest). Lower integer scores represent stronger hands.
 
+**5-Card Hand Evaluator Specification**
+
+
+The 5-card hand evaluator implements Cactus Kev's equivalence-class ranking system paired with Paul Senzee's minimal perfect hash. Every 5-card poker hand maps to a 16-bit unsigned integer rank in the range `1` to `7462`, where **lower values indicate stronger hands** (`1` = Royal Flush, `7462` = 7-5-4-3-2 High Card).
+
+**Equivalence Class Partitioning**
+
+
+All lookup tables share a single unified ranking scale:
+
+
+| Hand Category | Rank Range | Distinct Classes | Resolution Table |
+| --- | --- | --- | --- |
+| Straight Flush | 1 – 10 | 10 | `FLUSHES` |
+| Four of a Kind | 11 – 166 | 156 | `HASH_VALUES` |
+| Full House | 167 – 322 | 156 | `HASH_VALUES` |
+| Flush | 323 – 1599 | 1,277 | `FLUSHES` |
+| Straight | 1600 – 1609 | 10 | `UNIQUE5` |
+| Three of a Kind | 1610 – 2467 | 858 | `HASH_VALUES` |
+| Two Pair | 2468 – 3325 | 858 | `HASH_VALUES` |
+| One Pair | 3326 – 6185 | 2,860 | `HASH_VALUES` |
+| High Card | 6186 – 7462 | 1,277 | `UNIQUE5` |
+| **Total** | **1 – 7462** | **7,462** | — |
+
+
+**Lookup Tables**
+
+| Lookup Tables | Dimension | Stored Values | Populated Entries |
+|--|--|--|--|
+| `FLUSHES` | 7,937 entries | <ul><li>`1 – 10`: Straight Flushes</li><li>`323 – 1599`: Non-straight Flushes</li><li>`0`: Unused slots (indices whose bitmask does not have exactly 5 bits set)</li></ul> | $\binom{13}{5} = 1,287$ non-zero entries |
+| `UNIQUE5` | 7939 entries | <ul><li>`1600 – 1609`: Straights</li><li>`6186 – 7462`: High Cards</li><li>`0`: Sentinel value indicating duplicate ranks (fewer than 5 bits set), signaling fallback to the prime-product hash table</li></ul> | $\binom{13}{5} = 1,287$ non-zero entries |
+
+
+**Compile-Time Generation (`FLUSHES` and `UNIQUE5`)**
+
+
+Because Ace occupies the most significant rank bit (bit 12) and Two occupies the least significant bit (bit 0), the natural integer ordering of 13-bit masks matches descending poker hand strength for all non-straight hands (e.g., `A-K-Q-J-9` = `7808` down to `7-5-4-3-2` = `47`).
+
+
+Both tables are constructed at compile time via the following specification:
+1. Initialize all 7,937 entries to `0`.
+2. Populate the 10 straight masks (`A-K-Q-J-T` down to `6-5-4-3-2`, followed by the wheel `A-5-4-3-2` at index `4111`) with sequential ranks starting at `1` (`FLUSHES`) or `1600` (`UNIQUE5`).
+3. Iterate downward from index `7936` to `31`. For each index with a popcount of `5` and a current value of `0`, assign the next sequential rank starting at `323` (`FLUSHES`) or `6186` (`UNIQUE5`).
+
+
+**`HASH_ADJUST` and `HASH_VALUES`**
+
+
+Hands containing duplicate ranks (Quads, Full House, Three of a Kind, Two Pair, One Pair) cannot be distinguished by a rank bitmask alone. Instead, they are identified by the 32-bit product of the 5 cards' 6-bit rank primes. By the Fundamental Theorem of Arithmetic, each of the **4,888** paired hand classes maps to a unique prime product (up to $41^4 \times 37 \approx 1.04 \times 10^8$).
+
+
+To avoid $O(\log n)$ binary search and branch mispredictions, Paul Senzee's minimal perfect hash maps all 4,888 prime products to collision-free indices in $O(1)$ time:
+* **`HASH_ADJUST`:** 512 entries (`u16`). Stores precomputed XOR displacement values indexed by a 9-bit bucket derived from the hashed prime product.
+* **`HASH_VALUES`:** 8,192 entries (`u16`). Maps the final collision-free 13-bit hash index directly to the hand's Cactus Kev rank (`11 – 322` and `1610 – 6185`).
+
 The Cactus Kev 5-card evaluation pipeline avoids sorting by exploiting the packed bitmask:
 1. **Flush Check:** Compute `c1 & c2 & c3 & c4 & c5 & 0xF000`. If non-zero, compute `q = (c1 | c2 | c3 | c4 | c5) >> 16` and return `FLUSHES[q]`.
 2. **Unique-Rank Check (Straights & High Cards):** Look up `UNIQUE5[q]`. If non-zero, return that score immediately.
