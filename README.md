@@ -132,6 +132,38 @@ impl Card {
 **Design Specification:**
 Store the deck as a fixed-size, stack-allocated array `[Card; 52]` with an active length `len: usize`. Remove known/dead cards in $O(1)$ via swap-remove. During each runout, use a **partial Fisher-Yates shuffle**: if a runout only needs $k$ cards, only perform $k$ swaps rather than shuffling all 52 cards.
 
+**Deck — Zero-Allocation Partial Fisher-Yates Deck**
+
+The Deck struct in poker-core is designed for high-frequency Monte Carlo simulations. Instead of allocating a Vec<Card> or rebuilding and reshuffling a full 52-card deck on every iteration, Deck stores all 52 cards in a fixed-size stack array ([Card; 52], 208 bytes) and uses a single len: usize cursor to partition the array into live, drawn, and dead zones.
+
+**Memory Layout**
+
+Every operation manipulates self.cards in-place via swaps, keeping all 52 cards permanently in L1 cache:
+```text
+Index:  0 ......................... 44 | 45 ....... 49 | 50 .. 51
+        [     Live Deck (45 cards)     | Drawn (5)     | Dead (2) ]
+                                       ^               ^
+                                    len = 45      saved_len = 50
+Live Deck (0..self.len): Cards available to be dealt.
+Drawn (self.len..saved_len): Cards dealt during the current simulation iteration.
+Dead (saved_len..52): Known cards already in play (e.g., hero's hole cards, villain's known cards, or the current board) that must never be dealt.
+```
+**API Reference**
+- `Deck::default() -> Self`
+Itializes a standard 52-card deck in canonical order with len = 52. No heap allocations occur.
+
+- `Deck::remove(&mut self, card: Card)`
+Removes a single known card from the live portion of the deck (0..self.len).
+
+- `Deck::remove_mask(&mut self, dead_mask: u64)`
+Removes multiple known cards in a single pass using a 52-bit bitmask (1u64 << card_id).
+
+- `Deck::draw_n<R: Rng>(&mut self, n: usize, rng: &mut R) -> &[Card]`
+Deals n uniformly random, distinct cards from the live deck without shuffling the remaining cards.
+
+- `Deck::reset_len(&mut self, len: usize)`
+Restores the live deck boundary to a previously saved length (self.len = len).
+
 **Expected Interface & Behavior:**
 ```rust
 pub struct Deck {
@@ -140,7 +172,7 @@ pub struct Deck {
 }
 
 impl Deck {
-    pub fn new() -> Self;
+    pub fn default() -> Self;
     pub fn remove(&mut self, card: Card);
     pub fn remove_mask(&mut self, dead_mask: u64);
     pub fn draw_n<R: Rng>(&mut self, n: usize, rng: &mut R) -> &[Card];
